@@ -61,11 +61,7 @@ struct Alerts {
     static func request(_ tool: String, _ input: [String: Any]) -> String {
         switch tool {
         case "Bash":
-            let words = (input["command"] as? String ?? "").split(whereSeparator: \.isWhitespace).filter { !$0.contains("=") }
-            guard let program = words.first else { return "can I run a command?" }
-            let verb = words.dropFirst().first.map(String.init) ?? ""
-            let plain = !verb.isEmpty && verb.count <= 12 && verb.allSatisfy { $0.isLetter || $0 == "-" }
-            return "can I run \(short((String(program) as NSString).lastPathComponent, 20))\(plain ? " " + verb : "")?"
+            return "can I run \(Command.summary(input["command"] as? String ?? ""))?"
         case "Edit", "Write", "NotebookEdit":
             let path = (input["file_path"] ?? input["notebook_path"]) as? String ?? "a file"
             return "can I edit \(short((path as NSString).lastPathComponent, 28))?"

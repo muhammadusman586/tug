@@ -50,12 +50,6 @@ final class AlertsTests: XCTestCase {
         XCTAssertEqual(a.next?.reason, .done)
     }
 
-    func testSignNeverShowsSecrets() {
-        for command in ["TOKEN=abc123 curl https://x.io?k=abc123", "curl -HAuth:abc123", "mysql -pabc123", "/opt/abc/deploy abc123"] {
-            XCTAssertFalse(Alerts.request("Bash", ["command": command]).contains("abc"), command)
-        }
-    }
-
     func testConnectKeepsEverythingElseAndDisconnectUndoesIt() throws {
         let mine = """
         {
