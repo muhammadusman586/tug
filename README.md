@@ -31,7 +31,7 @@ Rather not trust a download? [Build it yourself](#development).
 | Claude needs permission | He ropes your cursor and holds up a sign: "my-app: can I run npm test?" |
 | Claude has a question, a plan or an error | Same rope, different sign |
 | Claude is done | He strolls in with a "done!" sign and leaves by himself |
-| You click him | He opens the app Claude is running in |
+| You click him | He takes you to the thread or tab Claude is waiting in |
 | You go back there yourself | He waves and runs off |
 | You never left | He stays away, unless a question waits longer than a minute |
 | You ignore him for a minute | He sits down and waits |
@@ -46,14 +46,14 @@ With several sessions waiting, he brings them one at a time, starting with the o
 
 Connecting adds a few [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`. It saves a backup next to it first and leaves your other hooks alone. The hooks pass events to Tug through a private folder on your Mac, and do nothing when he isn't running.
 
-Nothing leaves your machine. Signs show only a short version of a command, because the full one can contain passwords.
+Your work never leaves your machine. Tug's only network request is a daily check on GitHub for a new version. Signs show only a short version of a command, because the full one can contain passwords.
 
 ## Good to know
 
-- He opens the right app, not the exact tab or thread.
+- He finds the exact thread in T3 Code and the exact tab in Terminal and iTerm. macOS asks for permission the first time he looks for a tab. Anywhere else, he opens the app.
 - He can't see tabs. If Claude's app is in front but you are in another tab, he waits a minute before he comes.
 - To start him with your Mac, choose **Start at Login** in his menu.
-- He doesn't update himself. New versions are on the [releases page](https://github.com/muhammadusman586/tug/releases).
+- He tells you once when a new version is out, but you install it yourself.
 - He only works with Claude Code.
 
 ## Remove
@@ -70,7 +70,7 @@ You need Xcode or its command line tools.
 
 ```sh
 swift run -c release                        # build and run
-scripts/build-app.sh 0.3.0                  # build dist/Tug.app
+scripts/build-app.sh 0.4.0                  # build dist/Tug.app
 swift test                                  # run the tests
 swift run Tug --preview .github/demo.gif    # redraw the GIF above
 ```

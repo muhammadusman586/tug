@@ -9,6 +9,15 @@ enum Processes {
         return pids.prefix(max(0, Int(count))).compactMap(arguments)
     }
 
+    /// The terminal a process is attached to, like /dev/ttys003.
+    static func tty(of pid: pid_t) -> String? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.e_tdev != UInt32.max, info.e_tdev != 0,
+              let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return nil }
+        return "/dev/" + String(cString: name)
+    }
+
     private static func arguments(of pid: pid_t) -> String? {
         var query = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
         guard sysctl(&query, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }

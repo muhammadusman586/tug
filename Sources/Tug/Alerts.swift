@@ -9,6 +9,9 @@ struct Alert: Equatable {
     var message: String
     /// Bundle id of the app Claude is running in.
     var home: String?
+    var thread: String?
+    /// A page to open instead of an app.
+    var link: URL?
     /// The Claude process, and the full command it wants to run. Never shown.
     var claude: pid_t?
     var command: String?
@@ -39,7 +42,7 @@ struct Alerts {
 
     mutating func dropDone() { waiting.removeAll { $0.reason == .done } }
 
-    mutating func say(_ message: String) { waiting.append(Alert(session: "", reason: .done, message: message)) }
+    mutating func say(_ message: String, link: URL? = nil) { waiting.append(Alert(session: "", reason: .done, message: message, link: link)) }
 
     /// You are looking at the app now. Questions come back later if you leave them unanswered.
     mutating func opened(_ app: String?, now: Date = Date()) {
@@ -61,7 +64,7 @@ struct Alerts {
         waiting.removeAll { alert in alert.claude.map { !isAlive($0) } ?? false }
     }
 
-    mutating func handle(_ event: [String: Any], home: String?, claude: pid_t? = nil, front: String?, now: Date = Date()) {
+    mutating func handle(_ event: [String: Any], home: String?, thread: String? = nil, claude: pid_t? = nil, front: String?, now: Date = Date()) {
         guard let session = event["session_id"] as? String, let name = event["hook_event_name"] as? String else { return }
         let agent = event["agent_id"] as? String
         let tool = event["tool_name"] as? String
@@ -75,7 +78,7 @@ struct Alerts {
             let folder = ((event["cwd"] as? String ?? "") as NSString).lastPathComponent
             let project = folder.isEmpty ? "Claude" : Self.short(folder, 24)
             var alert = Alert(session: session, agent: agent, tool: tool, reason: reason, message: "\(project): \(words)",
-                              home: home, claude: claude, command: command)
+                              home: home, thread: thread, claude: claude, command: command)
             if home != nil && home == front {
                 guard alert.canRemind else { return }
                 alert.showAfter = now + Self.grace

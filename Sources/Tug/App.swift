@@ -12,6 +12,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var last: CFTimeInterval = 0
     private var timer: Timer?
     private var inviting = false
+    private let newVersion = NSMenuItem(title: "", action: #selector(openUpdate), keyEquivalent: "")
+    private let isRealApp = Bundle.main.bundlePath.hasSuffix(".app")
     private var quiet: Timer?
     private var inbox: DispatchSourceFileSystemObject?
 
@@ -40,7 +42,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(withTitle: "Quiet for an Hour", action: #selector(toggleQuiet), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Connect to Claude Code", action: #selector(toggleConnection), keyEquivalent: "").target = self
-        if Bundle.main.bundlePath.hasSuffix(".app") { // macOS can only start a real app
+        menu.addItem(newVersion)
+        newVersion.target = self
+        newVersion.isHidden = true
+        if isRealApp { // macOS can only start a real app
             menu.addItem(withTitle: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "").target = self
         }
         menu.addItem(withTitle: "Quit Tug", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -52,6 +57,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             try listen()
             if Hooks.connected { try Hooks.setConnected(true) } else { invite() } // reconnecting picks up events added in updates
         } catch { complain(error) }
+        if isRealApp {
+            checkForUpdate()
+            Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { [weak self] _ in self?.checkForUpdate() }
+        }
     }
 
     func applicationWillTerminate(_ note: Notification) {
@@ -79,8 +88,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             try? FileManager.default.removeItem(at: file)
             guard let data, let newline = data.firstIndex(of: 10),
                   let event = try? JSONSerialization.jsonObject(with: data[(newline + 1)...]) as? [String: Any] else { continue }
-            let source = String(decoding: data[..<newline], as: UTF8.self).split(separator: " ", maxSplits: 1).map(String.init)
-            alerts.handle(event, home: source.count > 1 ? source[1] : nil, claude: source.first.flatMap(pid_t.init).flatMap { isAlive($0) ? $0 : nil }, front: front)
+            let source = String(decoding: data[..<newline], as: UTF8.self).split(separator: " ").map { $0 == "-" ? nil : String($0) }
+            guard source.count == 3 else { continue }
+            let claude = source[0].flatMap(pid_t.init).flatMap { isAlive($0) ? $0 : nil }
+            alerts.handle(event, home: source[1], thread: source[2], claude: claude, front: front)
         }
         update()
     }
@@ -119,11 +130,29 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func clicked() {
         guard tug.phase != .waving, tug.phase != .leaving else { return }
         if inviting && !Hooks.connected { return toggleConnection() }
-        guard let home = showing?.home, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: home) else { return sendAway() }
-        NSWorkspace.shared.openApplication(at: app, configuration: .init())
+        if let link = showing?.link { NSWorkspace.shared.open(link) }
+        guard let showing, let home = showing.home else { return sendAway() }
+        Place(app: home, thread: showing.thread, tty: showing.claude.flatMap(Processes.tty)).open()
         alerts.opened(home)
         update()
     }
+
+    // MARK: Updates
+
+    private func checkForUpdate() {
+        Task { @MainActor in
+            guard let version = await Updates.find() else { return }
+            newVersion.title = "Get Tug \(version)…"
+            newVersion.isHidden = false
+            // The menu item stays, but he only brings it up once.
+            guard Hooks.connected, UserDefaults.standard.string(forKey: "announced") != version else { return }
+            UserDefaults.standard.set(version, forKey: "announced")
+            alerts.say("Tug \(version) is out! click me to get it", link: Updates.page)
+            update()
+        }
+    }
+
+    @objc private func openUpdate() { NSWorkspace.shared.open(Updates.page) }
 
     // MARK: Menu
 

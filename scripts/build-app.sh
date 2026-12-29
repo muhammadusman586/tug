@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds dist/Tug.app and dist/Tug.zip. Usage: scripts/build-app.sh 0.3.0
+# Builds dist/Tug.app and dist/Tug.zip. Usage: scripts/build-app.sh 0.4.0
 set -eu
-version="${1:?give a version, like 0.3.0}"
+version="${1:?give a version, like 0.4.0}"
 cd "$(dirname "$0")/.."
 
 swift build -c release --arch arm64 --arch x86_64
@@ -23,6 +23,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSAppleEventsUsageDescription</key><string>Tug uses this to take you to the terminal tab Claude is waiting in.</string>
     <key>LSUIElement</key><true/>
 </dict>
 </plist>
