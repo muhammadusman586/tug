@@ -158,7 +158,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         panel.setFrame(screen.frame, display: false)
         view.setSign(showing.message, scale: screen.backingScaleFactor)
         let usable = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
-        tug.summon(showing.reason, signWidth: view.signSize.width, cursor: local(mouse), bounds: usable)
+        tug.summon(showing.reason, signWidth: view.signSize.width, cursor: local(mouse), bounds: usable,
+                   calm: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         view.show(tug)
         panel.orderFrontRegardless()
         if link == nil {
@@ -175,6 +176,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         tug.step(now - last, cursor: local(mouse))
         last = now
         view.show(tug)
+        // Sitting still needs far fewer frames.
+        link?.preferredFrameRateRange = tug.phase == .waiting ? .init(minimum: 8, maximum: 15, preferred: 10) : .default
         panel.ignoresMouseEvents = !view.isOver(local(mouse), tug)
 
         if tug.phase == .hidden {

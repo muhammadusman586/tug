@@ -31,8 +31,11 @@ struct Pose {
         } else if straining {
             hip = at(-10 - 5 * tug.heave, 31 - 4 * tug.heave)
             feet = [at(8, 0), at(20, 0)]
+        } else if tug.phase == .waiting {
+            hip = at(-10, 5)
+            feet = [at(13, 0), at(20, 0)]
         } else {
-            hip = at(0, 38 + sin(t * 3) * 0.7)
+            hip = at(0, 38 + (tug.calm ? 0 : sin(t * 3) * 0.7))
             feet = [at(-8, 0), at(8, 0)]
         }
 
@@ -59,6 +62,8 @@ struct Pose {
             hands = [chest + dir * (far - 7), chest + dir * (far - 16)]
             loop = Self.grip(tug.cursor)
             sag = straining ? 14 * (1 - tug.heave) : 34
+        case .waiting:
+            hands = [reachOut(14, -14), reachOut(18, -13)]
         case .showing:
             hands = [reachOut(-17, 26), reachOut(17, 26)]
         case .waving:

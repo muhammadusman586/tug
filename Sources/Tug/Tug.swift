@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// What he is doing and where he stands. No drawing and no AppKit, so it can be tested.
 struct Tug {
-    enum Phase { case hidden, arriving, throwing, pulling, showing, waving, leaving }
+    enum Phase { case hidden, arriving, throwing, pulling, waiting, showing, waving, leaving }
     enum Reason { case needsYou, done }
 
     static let twirl: CGFloat = 0.8
@@ -10,9 +10,13 @@ struct Tug {
     static let standoff: CGFloat = 150
     static let ropeReach: CGFloat = 260
     static let offscreen: CGFloat = 280
+    /// How long he pulls before he sits down.
+    static let patience: CGFloat = 60
 
     private(set) var phase = Phase.hidden
     private(set) var reason = Reason.needsYou
+    /// Reduce Motion is on: he appears and disappears without running, throwing or pulling.
+    private(set) var calm = false
     private(set) var t: CGFloat = 0
     private(set) var x: CGFloat = 0
     private(set) var facing: CGFloat = 1
@@ -48,17 +52,22 @@ struct Tug {
         return (fromLeft && leftFits) || !rightFits ? left : right
     }
 
-    mutating func summon(_ reason: Reason, signWidth: CGFloat, cursor: CGPoint, bounds: CGRect) {
+    mutating func summon(_ reason: Reason, signWidth: CGFloat, cursor: CGPoint, bounds: CGRect, calm: Bool = false) {
         if phase == .hidden || bounds != self.bounds {
             x = cursor.x < bounds.midX ? bounds.minX - Self.offscreen : bounds.maxX + Self.offscreen
             facing = x < cursor.x ? 1 : -1
             turn = facing
         }
-        (self.reason, self.signWidth, self.cursor, self.bounds) = (reason, signWidth, cursor, bounds)
-        enter(.arriving)
+        (self.reason, self.signWidth, self.cursor, self.bounds, self.calm) = (reason, signWidth, cursor, bounds, calm)
+        guard calm else { return enter(.arriving) }
+        x = destination
+        faceCursor()
+        (turn, lean, speed) = (facing, 0, 0)
+        enter(reason == .done ? .showing : .waiting)
     }
 
     mutating func dismiss() {
+        if calm { return enter(.hidden) }
         if phase != .hidden && phase != .leaving && phase != .waving { enter(.waving) }
     }
 
@@ -81,9 +90,11 @@ struct Tug {
         case .pulling:
             faceCursor()
             let excess = abs(cursor.x - x) - Self.ropeReach
-            if excess > 0 { x += (cursor.x > x ? 1 : -1) * min(excess, excess * 9 * dt) }
+            if t > Self.patience { enter(.waiting) }
+            else if excess > 0 { x += (cursor.x > x ? 1 : -1) * min(excess, excess * 9 * dt) }
+        case .waiting: break
         case .showing:
-            if t > 4 { enter(.leaving) }
+            if t > 4 { enter(calm ? .hidden : .leaving) }
         case .waving:
             if t > 0.9 { enter(.leaving) }
         case .leaving:

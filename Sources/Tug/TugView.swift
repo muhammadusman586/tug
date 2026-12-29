@@ -88,7 +88,7 @@ final class TugView: NSView {
 
         let r = Pose.headRadius
         head.path = CGPath(ellipseIn: CGRect(x: pose.head.x - r, y: pose.head.y - r, width: r * 2, height: r * 2), transform: nil)
-        let look = tug.phase == .pulling || tug.phase == .throwing ? tug.cursor - pose.head : CGPoint(x: tug.facing * 100, y: 0)
+        let look = [.pulling, .throwing, .waiting].contains(tug.phase) ? tug.cursor - pose.head : CGPoint(x: tug.facing * 100, y: 0)
         let gaze = look * (4.5 / max(1, hypot(look.x, look.y)))
         let blink: CGFloat = tug.t.truncatingRemainder(dividingBy: 2.7) > 2.58 || tug.heave > 0.6 ? 1.2 : 4.6
         let face = CGMutablePath()
@@ -99,7 +99,7 @@ final class TugView: NSView {
 
         let neck = pose.shoulder + CGPoint(x: 0, y: 1)
         let wind = -tug.facing * (9 + min(12, abs(tug.speed) / 45))
-        let flap = sin(tug.t * 11) * (abs(tug.speed) > 40 ? 5 : 1.5)
+        let flap = tug.calm ? 0 : sin(tug.t * 11) * (abs(tug.speed) > 40 ? 5 : 1.5)
         let cloth = CGMutablePath()
         cloth.addLines(between: [neck + CGPoint(x: -5, y: 0), neck + CGPoint(x: 5, y: 0)])
         cloth.move(to: neck)
@@ -116,12 +116,12 @@ final class TugView: NSView {
         stick.isHidden = !shown || tug.reason == .done
         guard shown else { return }
         let overhead = tug.reason == .done
-        let tilt = overhead ? sin(tug.t * 4) * 0.05 : -tug.turn * tug.lean * 0.35
+        let tilt = overhead ? (tug.calm ? 0 : sin(tug.t * 4) * 0.05) : -tug.turn * tug.lean * 0.35
         let foot = overhead ? pose.shoulder + CGPoint(x: 0, y: 30) : pose.shoulder
         let top = foot + CGPoint(x: -sin(tilt), y: cos(tilt)) * (overhead ? 0 : 48)
         // Hang the sign behind him, clear of the rope.
         var middle = top.x - (overhead ? 0 : tug.turn * (signSize.width / 2 - 14))
-        if tug.phase == .pulling || tug.phase == .throwing {
+        if [.pulling, .throwing, .waiting].contains(tug.phase) {
             middle = min(max(middle, tug.bounds.minX + signSize.width / 2 + 4), tug.bounds.maxX - signSize.width / 2 - 4)
         }
         card.position = CGPoint(x: middle, y: top.y + signSize.height / 2 - 2)
