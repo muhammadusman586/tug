@@ -2,7 +2,7 @@ import AppKit
 import OSLog
 import ServiceManagement
 
-/// Read it with: log show --last 1h --info --predicate 'subsystem == "tug"'
+/// Read it with: log show --last 1h --predicate 'subsystem == "tug"'
 private let log = Logger(subsystem: "tug", category: "events")
 
 final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
@@ -102,7 +102,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard source.count == 3 else { continue }
             let claude = source[0].flatMap(pid_t.init).flatMap { isAlive($0) ? $0 : nil }
             let name = event["hook_event_name"] as? String ?? ""
-            log.info("\(name, privacy: .public) from \(source[1] ?? "-", privacy: .public), front \(self.front ?? "-", privacy: .public)")
+            log.notice("\(name, privacy: .public) from \(source[1] ?? "-", privacy: .public), front \(self.front ?? "-", privacy: .public)")
             alerts.handle(event, home: source[1], thread: source[2], claude: claude, front: front)
         }
         update()
@@ -137,7 +137,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if tug.phase != .hidden { return tug.dismiss() }
         showing = next
         guard let showing else { return }
-        log.info("coming: \(showing.reason == .done ? "done" : "needs you", privacy: .public)")
+        log.notice("coming: \(showing.reason == .done ? "done" : "needs you", privacy: .public)")
         if showing.home != nil {
             lastVisit = showing
             revisit.title = "Go to \(showing.message.prefix { $0 != ":" })"
@@ -149,7 +149,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func clicked() {
         guard tug.phase != .waving, tug.phase != .leaving else { return }
         if inviting && !Hooks.connected { return toggleConnection() }
-        log.info("clicked")
+        log.notice("clicked")
         if let link = showing?.link { NSWorkspace.shared.open(link) }
         guard let showing, showing.home != nil else { return sendAway() }
         go(to: showing)
