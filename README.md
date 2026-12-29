@@ -3,6 +3,7 @@
 # Tug
 
 [![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)](#install)
+[![Tests](https://github.com/muhammadusman586/tug/actions/workflows/test.yml/badge.svg)](https://github.com/muhammadusman586/tug/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 A tiny stick figure who pulls on your cursor when Claude needs you.
@@ -15,15 +16,13 @@ Tug fixes that. While Claude works, your screen stays empty. When it needs you, 
 
 ## Install
 
-You need macOS 14 or later, [Claude Code](https://claude.com/claude-code) and Xcode or its command line tools.
+You need macOS 14 or later and [Claude Code](https://claude.com/claude-code).
 
-```sh
-git clone https://github.com/muhammadusman586/tug
-cd tug
-swift run -c release
-```
+1. Download [`Tug.zip`](https://github.com/muhammadusman586/tug/releases/latest/download/Tug.zip), unzip it and drag Tug to Applications.
+2. Open Tug. macOS will say it can't verify it, because Tug isn't signed with a paid Apple account. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only do this once per version.
+3. Click the walking figure in your menu bar and choose **Connect to Claude Code**.
 
-Then click the walking figure in your menu bar and choose **Connect to Claude Code**.
+Rather not trust a download? [Build it yourself](#development).
 
 ## What he does
 
@@ -35,8 +34,11 @@ Then click the walking figure in your menu bar and choose **Connect to Claude Co
 | You click him | He opens the app Claude is running in |
 | You go back there yourself | He waves and runs off |
 | You never left | He stays away |
+| You ignore him for a minute | He sits down and waits |
 
 Move your cursor far away and you drag him along. Move close and he stops pulling, so you can click him.
+
+Busy? Choose **Quiet for an Hour** in his menu. With Reduce Motion on, he simply appears with his sign, with no running and no rope.
 
 With several sessions waiting, he brings them one at a time, starting with the ones that are stuck.
 
@@ -49,12 +51,13 @@ Nothing leaves your machine. Signs show only a short version of a command, becau
 ## Good to know
 
 - He opens the right app, not the exact tab or thread.
-- He doesn't start at login yet.
+- He stays away while Claude's app is in front, even if you are in another tab.
+- To start him with your Mac, choose **Start at Login** in his menu.
 - He only works with Claude Code.
 
 ## Remove
 
-Untick **Connect to Claude Code** in his menu, quit, then delete the leftovers:
+Untick **Connect to Claude Code** in his menu, quit, then delete the app and its leftovers:
 
 ```sh
 rm -r ~/Library/Application\ Support/Tug
@@ -62,7 +65,11 @@ rm -r ~/Library/Application\ Support/Tug
 
 ## Development
 
+You need Xcode or its command line tools.
+
 ```sh
+swift run -c release                        # build and run
+scripts/build-app.sh 0.2.0                  # build dist/Tug.app
 swift test                                  # run the tests
 swift run Tug --preview .github/demo.gif    # redraw the GIF above
 ```
