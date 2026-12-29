@@ -14,7 +14,7 @@ enum Hooks {
         return dir.appendingPathComponent("settings.json").resolvingSymlinksInPath()
     }
 
-    // First line is the app Claude runs in, the rest is the event. Always exits 0, so it can never block Claude.
+    // First line is Claude's process id and the app it runs in, the rest is the event. Always exits 0, so it can never block Claude.
     private static let scriptText = """
     #!/bin/sh
     # Passes Claude Code events to Tug. Does nothing when Tug is not running.
@@ -22,7 +22,7 @@ enum Hooks {
     kill -0 "$(cat "$d/pid" 2>/dev/null)" 2>/dev/null || exit 0
     umask 077
     f="$d/inbox/$$"
-    { printf '%s\\n' "$__CFBundleIdentifier"; cat; } > "$f" 2>/dev/null && mv "$f" "$f.json" 2>/dev/null
+    { printf '%s %s\\n' "$PPID" "$__CFBundleIdentifier"; cat; } > "$f" 2>/dev/null && mv "$f" "$f.json" 2>/dev/null
     exit 0
 
     """

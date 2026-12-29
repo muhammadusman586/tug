@@ -8,6 +8,9 @@ struct Alert: Equatable {
     var message: String
     /// Bundle id of the app Claude is running in.
     var home: String?
+    /// The Claude process, and the full command it wants to run. Never shown.
+    var claude: pid_t?
+    var command: String?
 }
 
 /// Turns Claude Code hook events into the list of things worth interrupting you for.
@@ -24,7 +27,20 @@ struct Alerts {
         if let app { waiting.removeAll { $0.home == app } }
     }
 
-    mutating func handle(_ event: [String: Any], home: String?, front: String?) {
+    /// Clears commands you have already approved.
+    mutating func check(_ processes: Processes) {
+        waiting.removeAll { alert in
+            guard let claude = alert.claude, let command = alert.command else { return false }
+            return processes.has(command, under: claude)
+        }
+    }
+
+    /// Clears sessions that ended without saying so.
+    mutating func removeDead(isAlive: (pid_t) -> Bool) {
+        waiting.removeAll { alert in alert.claude.map { !isAlive($0) } ?? false }
+    }
+
+    mutating func handle(_ event: [String: Any], home: String?, claude: pid_t? = nil, front: String?) {
         guard let session = event["session_id"] as? String, let name = event["hook_event_name"] as? String else { return }
         let agent = event["agent_id"] as? String
         let tool = event["tool_name"] as? String
@@ -34,7 +50,9 @@ struct Alerts {
             if home != nil && home == front { return }
             let folder = ((event["cwd"] as? String ?? "") as NSString).lastPathComponent
             let project = folder.isEmpty ? "Claude" : Self.short(folder, 24)
-            waiting.append(Alert(session: session, agent: agent, tool: tool, reason: reason, message: "\(project): \(words)", home: home))
+            let command = name == "PermissionRequest" && tool == "Bash" ? (event["tool_input"] as? [String: Any])?["command"] as? String : nil
+            waiting.append(Alert(session: session, agent: agent, tool: tool, reason: reason, message: "\(project): \(words)",
+                                 home: home, claude: claude, command: command))
         }
 
         switch name {

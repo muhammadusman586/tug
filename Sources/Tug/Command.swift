@@ -60,7 +60,8 @@ enum Command {
             case "#" where word.isEmpty: comment = true
             case "<" where next == "<": endPart(); return parts
             case "&" where word.hasSuffix(">") || next == ">": word.append(c) // 2>&1
-            case ";", "|", "&", "(", ")", "`", _ where c.isNewline: endPart()
+            case ";", "|", "&", "(", ")", "`": endPart()
+            case _ where c.isNewline: endPart()
             case _ where c.isWhitespace: endWord()
             default: word.append(c)
             }

@@ -9,6 +9,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
+    private var timer: Timer?
+    private var checking = false
     private var inbox: DispatchSourceFileSystemObject?
 
     private var front: String? { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
@@ -67,8 +69,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             try? FileManager.default.removeItem(at: file)
             guard let data, let newline = data.firstIndex(of: 10),
                   let event = try? JSONSerialization.jsonObject(with: data[(newline + 1)...]) as? [String: Any] else { continue }
-            let home = String(decoding: data[..<newline], as: UTF8.self)
-            alerts.handle(event, home: home.isEmpty ? nil : home, front: front)
+            let source = String(decoding: data[..<newline], as: UTF8.self).split(separator: " ", maxSplits: 1).map(String.init)
+            alerts.handle(event, home: source.count > 1 ? source[1] : nil, claude: source.first.flatMap(pid_t.init).flatMap { isAlive($0) ? $0 : nil }, front: front)
         }
         update()
     }
@@ -78,8 +80,32 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         update()
     }
 
+    private func isAlive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
+
+    /// Runs once a second, only while something is waiting.
+    private func checkOnClaude() {
+        alerts.removeDead(isAlive: isAlive)
+        update()
+        guard !checking, alerts.waiting.contains(where: { $0.command != nil }) else { return }
+        checking = true
+        DispatchQueue.global(qos: .utility).async {
+            let processes = Processes.now()
+            DispatchQueue.main.async { [self] in
+                checking = false
+                alerts.check(processes)
+                update()
+            }
+        }
+    }
+
     /// Makes what is on screen match what is waiting. He always leaves before coming back with another sign.
     private func update() {
+        if alerts.waiting.isEmpty {
+            timer?.invalidate()
+            timer = nil
+        } else if timer == nil {
+            timer = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkOnClaude() }
+        }
         let practising = showing?.session.isEmpty == true && alerts.next == nil
         guard showing != alerts.next, !practising else { return }
         if tug.phase != .hidden { return tug.dismiss() }

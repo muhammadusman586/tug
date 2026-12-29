@@ -21,6 +21,27 @@ final class AlertsTests: XCTestCase {
         XCTAssertNil(a.next)
     }
 
+    func testStopsAsSoonAsAnApprovedCommandStarts() {
+        let command = #"cd app && echo "it's" > a.txt"#
+        let wrapped = #"/bin/zsh -c source /snap.sh && eval 'cd app && echo "it'\\''s" > a.txt' < /dev/null"#
+        var a = Alerts()
+        a.handle(["session_id": "a", "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": ["command": command]],
+                 home: "term", claude: 50, front: "browser")
+        a.check(Processes(running: [(parent: 51, command: wrapped), (parent: 50, command: "/bin/zsh -c other")]))
+        XCTAssertNotNil(a.next)
+        a.check(Processes(running: [(parent: 50, command: wrapped)]))
+        XCTAssertNil(a.next)
+    }
+
+    func testForgetsSessionsThatDied() {
+        var a = Alerts()
+        a.handle(["session_id": "a", "hook_event_name": "Stop"], home: "term", claude: 50, front: "browser")
+        a.removeDead { _ in true }
+        XCTAssertNotNil(a.next)
+        a.removeDead { _ in false }
+        XCTAssertNil(a.next)
+    }
+
     func testQuietWhenYouAreAlreadyThere() {
         var a = Alerts()
         send(&a, "Stop", front: "term")
