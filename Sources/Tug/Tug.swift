@@ -12,6 +12,8 @@ struct Tug {
     static let offscreen: CGFloat = 280
     /// How long he pulls before he sits down.
     static let patience: CGFloat = 60
+    /// How long he shows that Claude is done.
+    static let linger: CGFloat = 12
 
     private(set) var phase = Phase.hidden
     private(set) var reason = Reason.needsYou
@@ -94,7 +96,9 @@ struct Tug {
             else if excess > 0 { x += (cursor.x > x ? 1 : -1) * min(excess, excess * 9 * dt) }
         case .waiting: break
         case .showing:
-            if t > 4 { enter(calm ? .hidden : .leaving) }
+            // Don't walk off while you are reaching for him.
+            let reaching = abs(cursor.x - x) < 110 && cursor.y < bounds.minY + 220
+            if t > Self.linger, !reaching { enter(calm ? .hidden : .leaving) }
         case .waving:
             if t > 0.9 { enter(.leaving) }
         case .leaving:

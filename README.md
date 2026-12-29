@@ -38,6 +38,8 @@ Rather not trust a download? [Build it yourself](#development).
 
 Move your cursor far away and you drag him along. Move close and he stops pulling, so you can click him.
 
+Missed him? The first item in his menu takes you to the last session he came about.
+
 Busy? Choose **Quiet for an Hour** in his menu. With Reduce Motion on, he simply appears with his sign, with no running and no rope.
 
 With several sessions waiting, he brings them one at a time, starting with the ones that are stuck.

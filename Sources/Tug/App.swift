@@ -1,5 +1,9 @@
 import AppKit
+import OSLog
 import ServiceManagement
+
+/// Read it with: log show --last 1h --info --predicate 'subsystem == "tug"'
+private let log = Logger(subsystem: "tug", category: "events")
 
 final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var tug = Tug()
@@ -12,6 +16,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var last: CFTimeInterval = 0
     private var timer: Timer?
     private var inviting = false
+    /// The last session he came about, in case you missed him.
+    private var lastVisit: Alert?
+    private let revisit = NSMenuItem(title: "", action: #selector(goBack), keyEquivalent: "")
     private let newVersion = NSMenuItem(title: "", action: #selector(openUpdate), keyEquivalent: "")
     private let isRealApp = Bundle.main.bundlePath.hasSuffix(".app")
     private var quiet: Timer?
@@ -37,6 +44,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         item.button?.image = NSImage(systemSymbolName: "figure.walk", accessibilityDescription: "Tug")
         let menu = NSMenu()
+        menu.addItem(revisit)
+        revisit.target = self
+        revisit.isHidden = true
         menu.addItem(withTitle: "Try Him Out", action: #selector(tryOut), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Send Him Away", action: #selector(sendAway), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Quiet for an Hour", action: #selector(toggleQuiet), keyEquivalent: "").target = self
@@ -91,6 +101,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let source = String(decoding: data[..<newline], as: UTF8.self).split(separator: " ").map { $0 == "-" ? nil : String($0) }
             guard source.count == 3 else { continue }
             let claude = source[0].flatMap(pid_t.init).flatMap { isAlive($0) ? $0 : nil }
+            let name = event["hook_event_name"] as? String ?? ""
+            log.info("\(name, privacy: .public) from \(source[1] ?? "-", privacy: .public), front \(self.front ?? "-", privacy: .public)")
             alerts.handle(event, home: source[1], thread: source[2], claude: claude, front: front)
         }
         update()
@@ -124,18 +136,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard showing != next, !practising else { return }
         if tug.phase != .hidden { return tug.dismiss() }
         showing = next
-        if showing != nil { appear() }
+        guard let showing else { return }
+        log.info("coming: \(showing.reason == .done ? "done" : "needs you", privacy: .public)")
+        if showing.home != nil {
+            lastVisit = showing
+            revisit.title = "Go to \(showing.message.prefix { $0 != ":" })"
+            revisit.isHidden = false
+        }
+        appear()
     }
 
     private func clicked() {
         guard tug.phase != .waving, tug.phase != .leaving else { return }
         if inviting && !Hooks.connected { return toggleConnection() }
+        log.info("clicked")
         if let link = showing?.link { NSWorkspace.shared.open(link) }
-        guard let showing, let home = showing.home else { return sendAway() }
-        Place(app: home, thread: showing.thread, tty: showing.claude.flatMap(Processes.tty)).open()
+        guard let showing, showing.home != nil else { return sendAway() }
+        go(to: showing)
+    }
+
+    private func go(to alert: Alert) {
+        guard let home = alert.home else { return }
+        Place(app: home, thread: alert.thread, tty: alert.claude.flatMap(Processes.tty)).open()
         alerts.opened(home)
         update()
     }
+
+    @objc private func goBack() { if let lastVisit { go(to: lastVisit) } }
 
     // MARK: Updates
 

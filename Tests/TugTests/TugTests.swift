@@ -70,7 +70,9 @@ final class TugTests: XCTestCase {
         tug.summon(.done, signWidth: 120, cursor: CGPoint(x: 700, y: 500), bounds: screen)
         run(&tug, 3, cursor: .zero)
         XCTAssertEqual(tug.phase, .showing)
-        run(&tug, 8, cursor: .zero)
+        run(&tug, 20, cursor: CGPoint(x: tug.x + 50, y: 80))
+        XCTAssertEqual(tug.phase, .showing, "he waits while you reach for him")
+        run(&tug, 5, cursor: CGPoint(x: 700, y: 800))
         XCTAssertEqual(tug.phase, .hidden)
     }
 }
