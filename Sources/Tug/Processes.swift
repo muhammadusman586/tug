@@ -1,29 +1,30 @@
 import Foundation
 
 /// What Claude has running. This is the only way to tell that you approved a command before it finishes.
-struct Processes {
-    var running: [(parent: pid_t, command: String)] = []
+enum Processes {
+    /// The arguments of each direct child, joined into one line.
+    static func children(of parent: pid_t) -> [String] {
+        var pids = [pid_t](repeating: 0, count: 512)
+        let count = proc_listchildpids(parent, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        return pids.prefix(max(0, Int(count))).compactMap(arguments)
+    }
 
-    static func now() -> Processes {
-        let ps = Process(), pipe = Pipe()
-        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-        ps.arguments = ["-axww", "-o", "ppid=,args="]
-        ps.standardOutput = pipe
-        ps.standardError = FileHandle.nullDevice
-        guard (try? ps.run()) != nil else { return Processes() }
-        let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        ps.waitUntilExit()
-        return Processes(running: text.split(separator: "\n").compactMap { line in
-            let parts = line.split(separator: " ", maxSplits: 1)
-            return parts.count == 2 ? pid_t(parts[0]).map { ($0, String(parts[1])) } : nil
-        })
+    private static func arguments(of pid: pid_t) -> String? {
+        var query = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
+        guard sysctl(&query, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctl(&query, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return nil }
+        // The layout is: argument count, program path, padding, arguments, environment.
+        let count = bytes.withUnsafeBytes { Int($0.load(as: Int32.self)) }
+        let strings = bytes[4..<size].split(separator: 0, maxSplits: count + 1)
+        return strings.dropFirst().prefix(count).map { String(decoding: $0, as: UTF8.self) }.joined(separator: " ")
     }
 
     /// Claude wraps commands in quotes and escapes, so compare only the letters and digits.
-    func has(_ command: String, under parent: pid_t) -> Bool {
-        let wanted = Self.plain(command)
-        return !wanted.isEmpty && running.contains { $0.parent == parent && Self.plain($0.command).contains(wanted) }
+    static func isRunning(_ command: String, in children: [String]) -> Bool {
+        let wanted = plain(command)
+        return !wanted.isEmpty && children.contains { plain($0).contains(wanted) }
     }
 
-    private static func plain(_ s: String) -> String { String(s.unicodeScalars.filter(CharacterSet.alphanumerics.contains)) }
+    private static func plain(_ s: String) -> String { String(String.UnicodeScalarView(s.unicodeScalars.filter(CharacterSet.alphanumerics.contains))) }
 }

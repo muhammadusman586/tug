@@ -11,7 +11,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
     private var timer: Timer?
-    private var checking = false
+    private var inviting = false
     private var quiet: Timer?
     private var inbox: DispatchSourceFileSystemObject?
 
@@ -47,7 +47,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         item.menu = menu
 
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        do { try listen() } catch { complain(error) }
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        do {
+            try listen()
+            if Hooks.connected { try Hooks.setConnected(true) } else { invite() } // reconnecting picks up events added in updates
+        } catch { complain(error) }
     }
 
     func applicationWillTerminate(_ note: Notification) {
@@ -91,17 +95,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Runs once a second, only while something is waiting.
     private func checkOnClaude() {
         alerts.removeDead(isAlive: isAlive)
+        alerts.removeStarted(children: Processes.children)
         update()
-        guard !checking, alerts.waiting.contains(where: { $0.command != nil }) else { return }
-        checking = true
-        DispatchQueue.global(qos: .utility).async {
-            let processes = Processes.now()
-            DispatchQueue.main.async { [self] in
-                checking = false
-                alerts.check(processes)
-                update()
-            }
-        }
     }
 
     /// Makes what is on screen match what is waiting. He always leaves before coming back with another sign.
@@ -113,7 +108,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             timer = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkOnClaude() }
         }
         if quiet != nil { alerts.dropDone() } // old news by the time the hour is up
-        let next = quiet == nil ? alerts.next : nil
+        let next = quiet == nil ? alerts.next() : nil
         let practising = showing?.session.isEmpty == true && next == nil
         guard showing != next, !practising else { return }
         if tug.phase != .hidden { return tug.dismiss() }
@@ -123,10 +118,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func clicked() {
         guard tug.phase != .waving, tug.phase != .leaving else { return }
-        if let home = showing?.home, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: home) {
-            NSWorkspace.shared.openApplication(at: app, configuration: .init())
-        }
-        sendAway()
+        if inviting && !Hooks.connected { return toggleConnection() }
+        guard let home = showing?.home, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: home) else { return sendAway() }
+        NSWorkspace.shared.openApplication(at: app, configuration: .init())
+        alerts.opened(home)
+        update()
     }
 
     // MARK: Menu
@@ -136,10 +132,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         tug.dismiss()
     }
 
-    @objc private func tryOut() {
+    @objc private func tryOut() { greet("hi! click me and I'll go") }
+
+    /// A menu bar icon is easy to miss, so he introduces himself.
+    private func invite() {
+        inviting = true
+        greet("hi, I'm Tug! click me to connect to Claude Code")
+    }
+
+    private func greet(_ message: String) {
         guard tug.phase == .hidden else { return }
-        showing = Alert(session: "", reason: .needsYou, message: "hi! click me and I'll go", home: nil)
+        showing = Alert(session: "", reason: .needsYou, message: message)
         appear()
+    }
+
+    @objc private func screensChanged() {
+        if tug.phase != .hidden { appear() }
     }
 
     @objc private func toggleQuiet() {
@@ -162,7 +170,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func toggleConnection() {
-        do { try Hooks.setConnected(!Hooks.connected) } catch { complain(error) }
+        do {
+            try Hooks.setConnected(!Hooks.connected)
+            if Hooks.connected { alerts.say("connected! see you when Claude needs you") }
+        } catch { complain(error) }
+        if inviting { tug.dismiss() }
+        update()
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -215,6 +228,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             panel.orderOut(nil)
             if let showing, showing.reason == .done { alerts.remove(showing) }
             showing = nil
+            inviting = false
             update()
         } else if tug.phase == .pulling, !panel.frame.insetBy(dx: -1, dy: -1).contains(mouse) {
             appear() // you moved to another display, so he follows

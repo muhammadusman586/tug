@@ -41,10 +41,11 @@ enum Hooks {
 
     static func setConnected(_ on: Bool) throws {
         let files = FileManager.default, url = settings
+        try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let exists = files.fileExists(atPath: url.path)
         let old = exists ? try String(contentsOf: url, encoding: .utf8) : "{}"
         let new = try edit(old, connect: on)
-        if on { try prepare() }
+        guard new != old else { return }
         var mode: Any = 0o600
         if exists {
             mode = try files.attributesOfItem(atPath: url.path)[.posixPermissions] ?? mode
@@ -62,24 +63,23 @@ enum Hooks {
         (function (text, command, connect) {
           const s = JSON.parse(text.trim() || '{}');
           if (typeof s !== 'object' || s === null || Array.isArray(s)) throw new Error('settings is not an object');
-          const hooks = s.hooks || {};
-          for (const event of Object.keys(hooks)) {
-            let removed = false;
-            hooks[event] = hooks[event].filter(group => {
-              const mine = (group.hooks || []).some(h => (h.command || '').includes('/Tug/hook'));
-              removed = removed || mine;
-              return !mine;
-            });
-            if (removed && !hooks[event].length) delete hooks[event];
+          const hooks = s.hooks || {}, before = JSON.stringify(s), wanted = {};
+          const isMine = group => (group.hooks || []).some(h => (h.command || '').includes('/Tug/hook'));
+          for (const event of connect ? ['UserPromptSubmit', 'PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure',
+                                         'PostToolBatch', 'Stop', 'StopFailure', 'Interrupt', 'SessionEnd'] : []) {
+            const group = { hooks: [{ type: 'command', command, timeout: 5 }] };
+            wanted[event] = event === 'PreToolUse' ? { matcher: 'AskUserQuestion', ...group } : group;
           }
-          if (connect) {
-            for (const event of ['UserPromptSubmit', 'PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure',
-                                 'Stop', 'StopFailure', 'Interrupt', 'SessionEnd']) {
-              const group = { hooks: [{ type: 'command', command, timeout: 5 }] };
-              (hooks[event] = hooks[event] || []).push(event === 'PreToolUse' ? { matcher: 'AskUserQuestion', ...group } : group);
-            }
+          for (const event of Object.keys(hooks)) {
+            const had = hooks[event].length;
+            hooks[event] = hooks[event].filter(group => !isMine(group) || JSON.stringify(group) === JSON.stringify(wanted[event]));
+            if (had && !hooks[event].length) delete hooks[event];
+          }
+          for (const event of Object.keys(wanted)) {
+            if (!(hooks[event] || []).some(isMine)) (hooks[event] = hooks[event] || []).push(wanted[event]);
           }
           if (Object.keys(hooks).length) s.hooks = hooks; else delete s.hooks;
+          if (JSON.stringify(s) === before) return text;
           return JSON.stringify(s, null, 2) + '\\n';
         })
         """)?.call(withArguments: [json, "\"\(script.path)\"", connect])

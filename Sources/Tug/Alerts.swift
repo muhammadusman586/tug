@@ -1,6 +1,7 @@
 import Foundation
 
 struct Alert: Equatable {
+    let id = UUID()
     var session: String
     var agent: String?
     var tool: String?
@@ -11,29 +12,47 @@ struct Alert: Equatable {
     /// The Claude process, and the full command it wants to run. Never shown.
     var claude: pid_t?
     var command: String?
+    var showAfter = Date.distantPast
+
+    static func == (a: Alert, b: Alert) -> Bool { a.id == b.id }
+
+    /// Whether Tug will notice your answer. Without that, reminding you could be a false alarm.
+    fileprivate var canRemind: Bool {
+        ["Bash", "Edit", "Write", "NotebookEdit", "AskUserQuestion", "ExitPlanMode"].contains(tool)
+    }
 }
 
 /// Turns Claude Code hook events into the list of things worth interrupting you for.
 struct Alerts {
+    /// How long you get to answer by yourself once Claude's app is in front.
+    static let grace: TimeInterval = 60
+
     private(set) var waiting: [Alert] = []
 
     /// Anything blocked on you goes ahead of anything finished.
-    var next: Alert? { waiting.first { $0.reason == .needsYou } ?? waiting.first }
+    func next(at now: Date = Date()) -> Alert? {
+        let ready = waiting.filter { $0.showAfter <= now }
+        return ready.first { $0.reason == .needsYou } ?? ready.first
+    }
 
     mutating func remove(_ alert: Alert) { waiting.removeAll { $0 == alert } }
 
     mutating func dropDone() { waiting.removeAll { $0.reason == .done } }
 
-    /// You are looking at the app now, so nothing from it needs announcing.
-    mutating func opened(_ app: String?) {
-        if let app { waiting.removeAll { $0.home == app } }
+    mutating func say(_ message: String) { waiting.append(Alert(session: "", reason: .done, message: message)) }
+
+    /// You are looking at the app now. Questions come back later if you leave them unanswered.
+    mutating func opened(_ app: String?, now: Date = Date()) {
+        guard let app else { return }
+        waiting.removeAll { $0.home == app && !$0.canRemind }
+        for i in waiting.indices where waiting[i].home == app { waiting[i].showAfter = now + Self.grace }
     }
 
     /// Clears commands you have already approved.
-    mutating func check(_ processes: Processes) {
+    mutating func removeStarted(children: (pid_t) -> [String]) {
         waiting.removeAll { alert in
             guard let claude = alert.claude, let command = alert.command else { return false }
-            return processes.has(command, under: claude)
+            return Processes.isRunning(command, in: children(claude))
         }
     }
 
@@ -42,19 +61,26 @@ struct Alerts {
         waiting.removeAll { alert in alert.claude.map { !isAlive($0) } ?? false }
     }
 
-    mutating func handle(_ event: [String: Any], home: String?, claude: pid_t? = nil, front: String?) {
+    mutating func handle(_ event: [String: Any], home: String?, claude: pid_t? = nil, front: String?, now: Date = Date()) {
         guard let session = event["session_id"] as? String, let name = event["hook_event_name"] as? String else { return }
         let agent = event["agent_id"] as? String
         let tool = event["tool_name"] as? String
+        let command = tool == "Bash" ? (event["tool_input"] as? [String: Any])?["command"] as? String : nil
 
+        func isSame(_ alert: Alert) -> Bool {
+            alert.session == session && alert.agent == agent && alert.tool == tool && alert.command == command
+        }
         func add(_ reason: Tug.Reason, _ words: String) {
-            waiting.removeAll { $0.session == session && ($0.agent == agent || reason == .done) }
-            if home != nil && home == front { return }
+            waiting.removeAll { reason == .done ? $0.session == session : isSame($0) }
             let folder = ((event["cwd"] as? String ?? "") as NSString).lastPathComponent
             let project = folder.isEmpty ? "Claude" : Self.short(folder, 24)
-            let command = name == "PermissionRequest" && tool == "Bash" ? (event["tool_input"] as? [String: Any])?["command"] as? String : nil
-            waiting.append(Alert(session: session, agent: agent, tool: tool, reason: reason, message: "\(project): \(words)",
-                                 home: home, claude: claude, command: command))
+            var alert = Alert(session: session, agent: agent, tool: tool, reason: reason, message: "\(project): \(words)",
+                              home: home, claude: claude, command: command)
+            if home != nil && home == front {
+                guard alert.canRemind else { return }
+                alert.showAfter = now + Self.grace
+            }
+            waiting.append(alert)
         }
 
         switch name {
@@ -64,7 +90,10 @@ struct Alerts {
             add(.needsYou, "I have a question")
         case "PostToolUse", "PostToolUseFailure":
             // Other tools can finish while this one still waits for you, so match the exact one.
-            waiting.removeAll { $0.session == session && $0.agent == agent && $0.tool == tool && $0.reason == .needsYou }
+            waiting.removeAll(where: isSame)
+        case "PostToolBatch":
+            // Claude moved on. This is the only sign that you said no.
+            waiting.removeAll { $0.session == session && $0.agent == agent && $0.tool != nil }
         case "Stop":
             // With helpers still running Claude is only pausing. A leftover dev server doesn't count.
             let tasks = event["background_tasks"] as? [[String: Any]] ?? []
