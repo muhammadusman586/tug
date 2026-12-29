@@ -1,0 +1,165 @@
+import AppKit
+
+final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    private var tug = Tug()
+    private var alerts = Alerts()
+    private var showing: Alert?
+    private let view = TugView(frame: .zero)
+    private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+    private var inbox: DispatchSourceFileSystemObject?
+
+    private var front: String? { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        if let text = try? String(contentsOf: Hooks.pid, encoding: .utf8), let old = pid_t(text), old != getpid(),
+           NSRunningApplication(processIdentifier: old)?.executableURL?.lastPathComponent == "Tug" {
+            return NSApp.terminate(nil) // already running
+        }
+
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.contentView = view
+        view.onClick = { [weak self] in self?.clicked() }
+
+        item.button?.image = NSImage(systemSymbolName: "figure.walk", accessibilityDescription: "Tug")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Try Him Out", action: #selector(tryOut), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Send Him Away", action: #selector(sendAway), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Connect to Claude Code", action: #selector(toggleConnection), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Quit Tug", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.menu = menu
+
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        do { try listen() } catch { complain(error) }
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        if inbox != nil { try? FileManager.default.removeItem(at: Hooks.pid) }
+    }
+
+    // MARK: Events from Claude
+
+    private func listen() throws {
+        try Hooks.prepare()
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(Hooks.inbox.path, O_EVTONLY), eventMask: .write, queue: .main)
+        source.setEventHandler { [weak self] in self?.readInbox() }
+        source.resume()
+        inbox = source
+        try "\(getpid())".write(to: Hooks.pid, atomically: true, encoding: .utf8)
+    }
+
+    private func readInbox() {
+        let key = URLResourceKey.contentModificationDateKey
+        func age(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [key]).contentModificationDate) ?? .distantPast }
+        let files = ((try? FileManager.default.contentsOfDirectory(at: Hooks.inbox, includingPropertiesForKeys: [key])) ?? [])
+            .filter { $0.pathExtension == "json" }.sorted { age($0) < age($1) }
+        for file in files {
+            let data = try? Data(contentsOf: file)
+            try? FileManager.default.removeItem(at: file)
+            guard let data, let newline = data.firstIndex(of: 10),
+                  let event = try? JSONSerialization.jsonObject(with: data[(newline + 1)...]) as? [String: Any] else { continue }
+            let home = String(decoding: data[..<newline], as: UTF8.self)
+            alerts.handle(event, home: home.isEmpty ? nil : home, front: front)
+        }
+        update()
+    }
+
+    @objc private func appChanged() {
+        alerts.opened(front)
+        update()
+    }
+
+    /// Makes what is on screen match what is waiting. He always leaves before coming back with another sign.
+    private func update() {
+        let practising = showing?.session.isEmpty == true && alerts.next == nil
+        guard showing != alerts.next, !practising else { return }
+        if tug.phase != .hidden { return tug.dismiss() }
+        showing = alerts.next
+        if showing != nil { appear() }
+    }
+
+    private func clicked() {
+        guard tug.phase != .waving, tug.phase != .leaving else { return }
+        if let home = showing?.home, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: home) {
+            NSWorkspace.shared.openApplication(at: app, configuration: .init())
+        }
+        sendAway()
+    }
+
+    // MARK: Menu
+
+    @objc private func sendAway() {
+        if let showing { alerts.remove(showing) }
+        tug.dismiss()
+    }
+
+    @objc private func tryOut() {
+        guard tug.phase == .hidden else { return }
+        showing = Alert(session: "", reason: .needsYou, message: "hi! click me and I'll go", home: nil)
+        appear()
+    }
+
+    @objc private func toggleConnection() {
+        do { try Hooks.setConnected(!Hooks.connected) } catch { complain(error) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleConnection) { item.state = Hooks.connected ? .on : .off }
+        if item.action == #selector(sendAway) { return tug.phase != .hidden }
+        return true
+    }
+
+    private func complain(_ error: Error) {
+        NSApp.activate(ignoringOtherApps: true)
+        NSAlert(error: error).runModal()
+    }
+
+    // MARK: On screen
+
+    private func appear() {
+        guard let showing else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(mouse) }) ?? .main else { return }
+        panel.setFrame(screen.frame, display: false)
+        view.setSign(showing.message, scale: screen.backingScaleFactor)
+        let usable = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
+        tug.summon(showing.reason, signWidth: view.signSize.width, cursor: local(mouse), bounds: usable)
+        view.show(tug)
+        panel.orderFrontRegardless()
+        if link == nil {
+            last = CACurrentMediaTime()
+            link = view.displayLink(target: self, selector: #selector(tick))
+            link?.add(to: .main, forMode: .common)
+        }
+    }
+
+    private func local(_ p: CGPoint) -> CGPoint { p - panel.frame.origin }
+
+    @objc private func tick() {
+        let now = CACurrentMediaTime(), mouse = NSEvent.mouseLocation
+        tug.step(now - last, cursor: local(mouse))
+        last = now
+        view.show(tug)
+        panel.ignoresMouseEvents = !view.isOver(local(mouse), tug)
+
+        if tug.phase == .hidden {
+            link?.invalidate()
+            link = nil
+            panel.orderOut(nil)
+            if let showing, showing.reason == .done { alerts.remove(showing) }
+            showing = nil
+            update()
+        } else if tug.phase == .pulling, !panel.frame.insetBy(dx: -1, dy: -1).contains(mouse) {
+            appear() // you moved to another display, so he follows
+        }
+    }
+}
