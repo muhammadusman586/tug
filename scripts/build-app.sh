@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds dist/Tug.app and dist/Tug.zip. Usage: scripts/build-app.sh 0.2.0
+# Builds dist/Tug.app and dist/Tug.zip. Usage: scripts/build-app.sh 0.3.0
 set -eu
-version="${1:?give a version, like 0.2.0}"
+version="${1:?give a version, like 0.3.0}"
 cd "$(dirname "$0")/.."
 
 swift build -c release --arch arm64 --arch x86_64

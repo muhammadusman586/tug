@@ -20,7 +20,7 @@ You need macOS 14 or later and [Claude Code](https://claude.com/claude-code).
 
 1. Download [`Tug.zip`](https://github.com/muhammadusman586/tug/releases/latest/download/Tug.zip), unzip it and drag Tug to Applications.
 2. Open Tug. macOS will say it can't verify it, because Tug isn't signed with a paid Apple account. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only do this once per version.
-3. Click the walking figure in your menu bar and choose **Connect to Claude Code**.
+3. He runs in and introduces himself. Click him to connect to Claude Code.
 
 Rather not trust a download? [Build it yourself](#development).
 
@@ -33,7 +33,7 @@ Rather not trust a download? [Build it yourself](#development).
 | Claude is done | He strolls in with a "done!" sign and leaves by himself |
 | You click him | He opens the app Claude is running in |
 | You go back there yourself | He waves and runs off |
-| You never left | He stays away |
+| You never left | He stays away, unless a question waits longer than a minute |
 | You ignore him for a minute | He sits down and waits |
 
 Move your cursor far away and you drag him along. Move close and he stops pulling, so you can click him.
@@ -51,8 +51,9 @@ Nothing leaves your machine. Signs show only a short version of a command, becau
 ## Good to know
 
 - He opens the right app, not the exact tab or thread.
-- He stays away while Claude's app is in front, even if you are in another tab.
+- He can't see tabs. If Claude's app is in front but you are in another tab, he waits a minute before he comes.
 - To start him with your Mac, choose **Start at Login** in his menu.
+- He doesn't update himself. New versions are on the [releases page](https://github.com/muhammadusman586/tug/releases).
 - He only works with Claude Code.
 
 ## Remove
@@ -69,7 +70,7 @@ You need Xcode or its command line tools.
 
 ```sh
 swift run -c release                        # build and run
-scripts/build-app.sh 0.2.0                  # build dist/Tug.app
+scripts/build-app.sh 0.3.0                  # build dist/Tug.app
 swift test                                  # run the tests
 swift run Tug --preview .github/demo.gif    # redraw the GIF above
 ```
