@@ -22,6 +22,8 @@ struct Alerts {
 
     mutating func remove(_ alert: Alert) { waiting.removeAll { $0 == alert } }
 
+    mutating func dropDone() { waiting.removeAll { $0.reason == .done } }
+
     /// You are looking at the app now, so nothing from it needs announcing.
     mutating func opened(_ app: String?) {
         if let app { waiting.removeAll { $0.home == app } }

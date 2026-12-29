@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var tug = Tug()
@@ -11,6 +12,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var last: CFTimeInterval = 0
     private var timer: Timer?
     private var checking = false
+    private var quiet: Timer?
     private var inbox: DispatchSourceFileSystemObject?
 
     private var front: String? { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
@@ -35,8 +37,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let menu = NSMenu()
         menu.addItem(withTitle: "Try Him Out", action: #selector(tryOut), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Send Him Away", action: #selector(sendAway), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Quiet for an Hour", action: #selector(toggleQuiet), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Connect to Claude Code", action: #selector(toggleConnection), keyEquivalent: "").target = self
+        if Bundle.main.bundlePath.hasSuffix(".app") { // macOS can only start a real app
+            menu.addItem(withTitle: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "").target = self
+        }
         menu.addItem(withTitle: "Quit Tug", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
 
@@ -106,10 +112,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } else if timer == nil {
             timer = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkOnClaude() }
         }
-        let practising = showing?.session.isEmpty == true && alerts.next == nil
-        guard showing != alerts.next, !practising else { return }
+        if quiet != nil { alerts.dropDone() } // old news by the time the hour is up
+        let next = quiet == nil ? alerts.next : nil
+        let practising = showing?.session.isEmpty == true && next == nil
+        guard showing != next, !practising else { return }
         if tug.phase != .hidden { return tug.dismiss() }
-        showing = alerts.next
+        showing = next
         if showing != nil { appear() }
     }
 
@@ -134,12 +142,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         appear()
     }
 
+    @objc private func toggleQuiet() {
+        if let quiet {
+            quiet.invalidate()
+            self.quiet = nil
+        } else {
+            quiet = .scheduledTimer(withTimeInterval: 3600, repeats: false) { [weak self] _ in
+                self?.quiet = nil
+                self?.update()
+            }
+        }
+        update()
+    }
+
+    @objc private func toggleLogin() {
+        let login = SMAppService.mainApp
+        do { try login.status == .enabled ? login.unregister() : login.register() } catch { complain(error) }
+        if login.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
     @objc private func toggleConnection() {
         do { try Hooks.setConnected(!Hooks.connected) } catch { complain(error) }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleConnection) { item.state = Hooks.connected ? .on : .off }
+        if item.action == #selector(toggleQuiet) { item.state = quiet != nil ? .on : .off }
+        if item.action == #selector(toggleLogin) { item.state = SMAppService.mainApp.status == .enabled ? .on : .off }
         if item.action == #selector(sendAway) { return tug.phase != .hidden }
         return true
     }
